@@ -22,7 +22,7 @@ export const originKey = "sessionOrigin"
 const Origin = Schema.Struct({ [originKey]: Schema.Struct({ sessionID: Session.ID }) })
 const NonEmpty = Schema.String.check(Schema.isMinLength(1))
 
-const CreateInput = Schema.Struct({
+const CreateFields = {
   title: Schema.optionalKey(NonEmpty),
   directory: Schema.optionalKey(NonEmpty).annotate({
     description:
@@ -33,7 +33,17 @@ const CreateInput = Schema.Struct({
     description: 'Model reference: "providerID/modelID" or "providerID/modelID#variant". Defaults to this session\'s.',
   }),
   prompt: Schema.optionalKey(NonEmpty),
-})
+}
+const createKeys = Object.keys(CreateFields)
+// Leave the JSON Schema open so input repair preserves guessed keys for validation instead of dropping them.
+const CreateInput = Schema.StructWithRest(Schema.Struct(CreateFields), [
+  Schema.Record(
+    Schema.String.check(Schema.makeFilter((key: string) => !createKeys.includes(key))),
+    Schema.Unknown.check(
+      Schema.makeFilter(() => `Not a parameter of session.create. Valid parameters: ${createKeys.join(", ")}.`),
+    ),
+  ),
+])
 
 const PromptInput = Schema.Struct({
   sessionID: Session.ID,

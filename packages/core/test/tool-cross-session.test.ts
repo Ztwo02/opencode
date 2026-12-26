@@ -7,6 +7,7 @@ import { Location } from "@opencode/core/location"
 import { Plugin } from "@opencode/core/plugin"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
 import { PluginHost } from "@opencode/core/plugin/host"
+import { ToolInputRepairPlugin } from "@opencode/core/plugin/tool-input-repair"
 import { Provider } from "@opencode/core/provider"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
@@ -77,6 +78,32 @@ describe("cross-session tools", () => {
       ])
     }),
   )
+
+  for (const repair of [false, true]) {
+    it.effect(`create refuses guessed fields before creating a session (repair: ${repair})`, () =>
+      Effect.gen(function* () {
+        const sessions = yield* Session.Service
+        if (repair) {
+          const plugins = yield* Plugin.Service
+          yield* plugins.activate([{ ...ToolInputRepairPlugin.Plugin, revision: "1" }])
+        }
+        const { root, run } = yield* setup
+        const caller = yield* root()
+        const before = (yield* sessions.list()).data.map((session) => session.id)
+        const result = yield* run(
+          caller.id,
+          'tools.opencode.session.create({ title: "t", worktree: "w", startRef: "origin/main", ownWork: true })',
+        )
+        expect(result).toContain("Invalid arguments")
+        for (const field of ["worktree", "startRef", "ownWork"]) expect(result).toContain(`- ${field}:`)
+        expect((yield* sessions.list()).data.map((session) => session.id)).toEqual(before)
+
+        const created = JSON.parse(yield* run(caller.id, 'tools.opencode.session.create({ title: "t" })'))
+        expect(created.directory).toBe(ref.directory)
+        expect((yield* sessions.get(created.sessionID)).title).toBe("t")
+      }),
+    )
+  }
 
   it.effect("create refuses an agent that can't run a session", () =>
     Effect.gen(function* () {
